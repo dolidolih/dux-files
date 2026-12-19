@@ -13,7 +13,7 @@ Singleton {
     property int nextId: 1
     property int lastActiveId: 0
     property int primaryId: 0
-    property var pendingLocations: ({})
+    property var pendingLocations: new Map()
 
     signal openInWindow(int windowId, var locations)
     signal windowAdded(int windowId)
@@ -34,9 +34,7 @@ Singleton {
 
     function create(locations) {
         const windowId = nextId++;
-        const pending = pendingLocations;
-        pending[windowId] = locations ?? [];
-        pendingLocations = pending;
+        pendingLocations.set(windowId, locations ?? []);
         if (windows.count === 0)
             primaryId = windowId;
         windows.append({
@@ -49,10 +47,8 @@ Singleton {
     }
 
     function takePendingLocations(windowId) {
-        const pending = pendingLocations;
-        const locations = pending[windowId] ?? [];
-        delete pending[windowId];
-        pendingLocations = pending;
+        const locations = pendingLocations.get(windowId) ?? [];
+        pendingLocations.delete(windowId);
         return locations;
     }
 
@@ -90,7 +86,7 @@ Singleton {
         windows.clear();
         primaryId = 0;
         lastActiveId = 0;
-        pendingLocations = ({});
+        pendingLocations = new Map();
         // No window is active any more: drop the selection the daemon cached.
         DuxFilesService.reportSelection([]);
     }

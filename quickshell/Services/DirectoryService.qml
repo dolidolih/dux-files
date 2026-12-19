@@ -10,8 +10,8 @@ Singleton {
 
     readonly property bool connected: DuxFilesService.connected
     property var userDirs: []
-    property var _watchTopics: ({})
-    property var _searchTopics: ({})
+    property var _watchTopics: new Map()
+    property var _searchTopics: new Map()
     readonly property var _eventHandler: data => root.watchEvent(data)
     readonly property var _searchHandler: data => root._onSearchEvent(data)
     readonly property var _sizeHandler: data => root.sizeEvent(data)
@@ -152,20 +152,20 @@ Singleton {
     }
 
     function _track(topics, id, topic, handler) {
-        topics[id] = topic;
+        topics.set(id, topic);
         DuxFilesService.subscribeTopic(topic, handler);
     }
 
     function _forget(topics, id, handler) {
-        const topic = topics[id];
+        const topic = topics.get(id);
         if (!topic)
             return;
-        delete topics[id];
+        topics.delete(id);
         DuxFilesService.unsubscribeTopic(topic, handler);
     }
 
     function _forgetAll(topics, handler) {
-        for (const id in topics)
+        for (const id of Array.from(topics.keys()))
             _forget(topics, id, handler);
     }
 

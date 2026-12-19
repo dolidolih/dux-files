@@ -9,7 +9,7 @@ QtObject {
     required property var mainWindow
 
     property string pendingTrust: ""
-    property var pendingExtracts: ({})
+    property var pendingExtracts: new Map()
 
     readonly property var activePane: mainWindow.activePane
     readonly property var primaryPane: mainWindow.panes[0]
@@ -144,22 +144,19 @@ QtObject {
     }
 
     function extractTo(paths, dest, follow, entries, layout) {
-        const pending = pendingExtracts;
         for (const path of paths)
-            pending[path] = follow;
-        pendingExtracts = pending;
+            pendingExtracts.set(path, follow);
         FileOpsService.extract(paths, dest, opScope, entries, layout);
     }
 
     function takeExtractFollow(sources) {
-        const pending = pendingExtracts;
         let follow = "reveal";
         for (const source of sources) {
-            if (pending[source])
-                follow = pending[source];
-            delete pending[source];
+            const saved = pendingExtracts.get(source);
+            if (saved)
+                follow = saved;
+            pendingExtracts.delete(source);
         }
-        pendingExtracts = pending;
         return follow;
     }
 

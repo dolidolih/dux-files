@@ -20,8 +20,8 @@ Singleton {
     property int apiVersion: 0
     property string daemonVersion: ""
 
-    property var pendingRequests: ({})
-    property var topicHandlers: ({})
+    property var pendingRequests: new Map()
+    property var topicHandlers: new Map()
     property int requestCounter: 0
 
     signal windowActionRequested(string action)
@@ -80,7 +80,7 @@ Singleton {
         onConnectionStateChanged: {
             root.subscribed = linkUp;
             if (linkUp)
-                root._sendSubscribe(Object.keys(root.topicHandlers));
+                root._sendSubscribe(Array.from(root.topicHandlers.keys()));
         }
 
         parser: SplitParser {
@@ -99,15 +99,15 @@ Singleton {
     }
 
     function subscribeTopic(topic, handler) {
-        const handlers = topicHandlers[topic] || [];
+        const handlers = topicHandlers.get(topic) || [];
         handlers.push(handler);
-        topicHandlers[topic] = handlers;
+        topicHandlers.set(topic, handlers);
         if (subscribed && handlers.length === 1)
             _sendSubscribe([topic]);
     }
 
     function unsubscribeTopic(topic, handler) {
-        const handlers = topicHandlers[topic];
+        const handlers = topicHandlers.get(topic);
         if (!handlers)
             return;
         const index = handlers.indexOf(handler);
@@ -116,7 +116,7 @@ Singleton {
         handlers.splice(index, 1);
         if (handlers.length > 0)
             return;
-        delete topicHandlers[topic];
+        topicHandlers.delete(topic);
         if (subscribed)
             _sendUnsubscribe([topic]);
     }
@@ -156,15 +156,15 @@ Singleton {
             return;
         }
 
-        const cb = pendingRequests[id];
+        const cb = pendingRequests.get(id);
         if (!cb)
             return;
-        delete pendingRequests[id];
+        pendingRequests.delete(id);
         cb(response);
     }
 
     function _handleEvent(event) {
-        const handlers = topicHandlers[event.event];
+        const handlers = topicHandlers.get(event.event);
         if (!handlers)
             return;
         const data = event.data || {};
@@ -192,9 +192,9 @@ Singleton {
 
     function _failPendingRequests(reason) {
         const callbacks = pendingRequests;
-        pendingRequests = ({});
-        for (const id in callbacks) {
-            callbacks[id]({
+        pendingRequests = new Map();
+        for (const cb of callbacks.values()) {
+            cb({
                 "error": reason
             });
         }
@@ -217,7 +217,7 @@ Singleton {
         if (params)
             req.params = params;
         if (callback)
-            pendingRequests[id] = callback;
+            pendingRequests.set(id, callback);
         requestSocket.send(req);
     }
 

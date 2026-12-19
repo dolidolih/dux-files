@@ -19,7 +19,7 @@ Singleton {
     readonly property int activeCount: jobs.filter(job => job.state !== "done" && job.state !== "failed").length
 
     readonly property int historyDuration: Timing.timeout
-    property var historyDeadlines: ({})
+    property var historyDeadlines: new Map()
     property bool historyHeld: false
     property real _heldAt: 0
 
@@ -33,8 +33,8 @@ Singleton {
     signal requestFailed(string message)
     signal jobFinished(var job)
 
-    property var _byId: ({})
-    property var _memberJobs: ({})
+    property var _byId: new Map()
+    property var _memberJobs: new Map()
 
     readonly property DaemonTopic _jobs: DaemonTopic {
         transport: root.transport
@@ -143,12 +143,12 @@ Singleton {
                 root.requestFailed(result.error);
                 return;
             }
-            const known = root._byId[result.job.id];
+            const known = root._byId.get(result.job.id);
             if (known && root._finished(known)) {
                 root._deliverMember(known, ready);
                 return;
             }
-            root._memberJobs[result.job.id] = ready;
+            root._memberJobs.set(result.job.id, ready);
             if (!known)
                 root._store(result.job);
         });
@@ -247,10 +247,10 @@ Singleton {
         transport.call("files.op.jobs", null, result => {
             if (result.error)
                 return;
-            _byId = ({});
-            historyDeadlines = ({});
+            _byId = new Map();
+            historyDeadlines = new Map();
             for (const job of result.jobs || [])
-                _byId[job.id] = job;
+                _byId.set(job.id, job);
             _rebuild();
             _expire(jobs.filter(job => _finished(job)));
         });
@@ -279,7 +279,7 @@ Singleton {
                 root.requestFailed(result.error);
                 return;
             }
-            if (result.job && !root._byId[result.job.id])
+            if (result.job && !root._byId.has(result.job.id))
                 root._store(result.job);
         });
     }
@@ -302,8 +302,8 @@ Singleton {
         _store(job);
         if (!finished)
             return;
-        const ready = _memberJobs[job.id];
-        delete _memberJobs[job.id];
+        const ready = _memberJobs.get(job.id);
+        _memberJobs.delete(job.id);
         if (ready)
             _deliverMember(job, ready);
         jobFinished(job);
@@ -319,7 +319,7 @@ Singleton {
     }
 
     function historyRemaining(jobId) {
-        const deadline = historyDeadlines[jobId];
+        const deadline = historyDeadlines.get(jobId);
         if (deadline === undefined)
             return 0;
         const now = historyHeld ? _heldAt : Date.now();
@@ -327,7 +327,7 @@ Singleton {
     }
 
     function dismiss(jobId) {
-        const job = _byId[jobId];
+        const job = _byId.get(jobId);
         if (!job || !_finished(job))
             return;
         _drop([jobId]);
@@ -343,9 +343,9 @@ Singleton {
             _historyTimeout.stop();
             return;
         }
-        const resumed = ({});
-        for (const id in historyDeadlines)
-            resumed[id] = historyDeadlines[id] + now - _heldAt;
+        const resumed = new Map();
+        for (const [id, deadline] of historyDeadlines)
+            resumed.set(id, deadline + now - _heldAt);
         historyDeadlines = resumed;
         historyHeld = false;
         _scheduleExpiry();
@@ -355,15 +355,15 @@ Singleton {
         if (finished.length === 0)
             return;
         const start = historyHeld ? _heldAt : Date.now();
-        const deadlines = Object.assign({}, historyDeadlines);
+        const deadlines = new Map(historyDeadlines);
         for (const job of finished)
-            deadlines[job.id] = start + historyDuration;
+            deadlines.set(job.id, start + historyDuration);
         historyDeadlines = deadlines;
         _scheduleExpiry();
     }
 
     function _scheduleExpiry() {
-        const pending = Object.values(historyDeadlines);
+        const pending = Array.from(historyDeadlines.values());
         if (historyHeld || pending.length === 0) {
             _historyTimeout.stop();
             return;
@@ -374,14 +374,19 @@ Singleton {
 
     function _dropExpired() {
         const now = Date.now();
-        _drop(Object.keys(historyDeadlines).filter(id => historyDeadlines[id] <= now));
+        const expired = [];
+        for (const [id, deadline] of historyDeadlines) {
+            if (deadline <= now)
+                expired.push(id);
+        }
+        _drop(expired);
     }
 
     function _drop(ids) {
-        const deadlines = Object.assign({}, historyDeadlines);
+        const deadlines = new Map(historyDeadlines);
         for (const id of ids) {
-            delete deadlines[id];
-            delete _byId[id];
+            deadlines.delete(id);
+            _byId.delete(id);
         }
         historyDeadlines = deadlines;
         _rebuild();
@@ -389,7 +394,7 @@ Singleton {
     }
 
     function _onProgress(jobId, progress) {
-        const job = _byId[jobId];
+        const job = _byId.get(jobId);
         if (!job)
             return;
         job.progress = progress;
@@ -397,14 +402,12 @@ Singleton {
     }
 
     function _store(job) {
-        _byId[job.id] = job;
+        _byId.set(job.id, job);
         _rebuild();
     }
 
     function _rebuild() {
-        const list = [];
-        for (const id in _byId)
-            list.push(_byId[id]);
+        const list = Array.from(_byId.values());
         list.sort((a, b) => {
             if (_finished(a) !== _finished(b))
                 return _finished(a) ? 1 : -1;

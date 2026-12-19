@@ -11,7 +11,7 @@ Singleton {
     readonly property var log: Log.scoped("ChooserService")
     readonly property ListModel requests: ListModel {}
     readonly property int count: requests.count
-    property var byId: ({})
+    property var byId: new Map()
 
     function indexOf(id) {
         for (let i = 0; i < requests.count; i++) {
@@ -22,7 +22,7 @@ Singleton {
     }
 
     function requestFor(id) {
-        return byId[id] ?? null;
+        return byId.get(id) ?? null;
     }
 
     function open(request) {
@@ -30,9 +30,7 @@ Singleton {
             return;
         if (indexOf(request.id) >= 0)
             return;
-        const all = byId;
-        all[request.id] = request;
-        byId = all;
+        byId.set(request.id, request);
         requests.append({
             "requestId": request.id
         });
@@ -44,9 +42,7 @@ Singleton {
         if (index < 0)
             return;
         requests.remove(index);
-        const all = byId;
-        delete all[id];
-        byId = all;
+        byId.delete(id);
         log.debug(`chooser closed, ${requests.count} open`);
     }
 
